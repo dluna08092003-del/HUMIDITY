@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HUMIDITY</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg: #0c0c0c;
+      --text: #a5d6a7;
+      --accent: #00e676;
+      --surface: #1b1b1b;
+      --wave1: #00e676;
+      --wave2: #1de9b6;
+    }
+
+    body.light {
+      --bg: #e8f5e9;
+      --text: #1b5e20;
+      --accent: #2e7d32;
+      --surface: #ffffff;
+      --wave1: #66bb6a;
+      --wave2: #43a047;
+    }
+
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background: radial-gradient(circle at top, var(--bg), #000);
+      color: var(--text);
+      text-align: center;
+      margin: 0;
+      padding: 10px;
+      transition: background 0.6s, color 0.6s;
+    }
+
+    h1 {
+      font-size: clamp(2em, 5vw, 3em);
+      margin-top: 20px;
+      color: var(--accent);
+      letter-spacing: 2px;
+      text-shadow: 0 0 10px var(--accent);
+      transition: color 0.5s;
+    }
+
+    #humidity {
+      font-size: clamp(2em, 8vw, 3em);
+      margin: 10px 0;
+      color: var(--accent);
+      font-weight: bold;
+      text-shadow: 0 0 10px var(--accent);
+      transition: color 0.5s;
+    }
+
+    .barra {
+      position: relative;
+      width: 90%;
+      max-width: 400px;
+      height: 40px;
+      background: var(--surface);
+      border-radius: 20px;
+      margin: 15px auto;
+      overflow: hidden;
+      box-shadow: 0 0 10px var(--accent);
+      transition: background 0.5s;
+    }
+
+    .nivel {
+      position: absolute;
+      top: 0;
+      left: 0;
+      height: 100%;
+      width: 0%;
+      border-radius: 20px;
+      background: linear-gradient(180deg, var(--wave1), var(--wave2));
+      mask-image: url("data:image/svg+xml,%3Csvg width='100' height='20' viewBox='0 0 100 20' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath fill='%23fff' d='M0,10 C25,0 75,20 100,10 L100,20 L0,20Z'%3E%3C/path%3E%3C/svg%3E");
+      mask-repeat: repeat-x;
+      mask-size: 100px 40px;
+      animation: wave 2s linear infinite;
+      transition: width 0.3s ease-in-out;
+    }
+
+    @keyframes wave {
+      from { mask-position: 0 0; }
+      to { mask-position: 100px 0; }
+    }
+
+    .grupo-botones {
+      margin-top: 20px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    button {
+      background: var(--accent);
+      border: none;
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: clamp(0.9em, 2.5vw, 1em);
+      box-shadow: 0 3px 10px rgba(0, 230, 118, 0.4);
+      transition: all 0.3s ease;
+    }
+
+    button:hover {
+      transform: scale(1.05);
+      filter: brightness(1.2);
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    canvas {
+      margin-top: 25px;
+      width: 95%;
+      max-width: 600px;
+      background: var(--surface);
+      border-radius: 10px;
+      padding: 8px;
+      box-shadow: 0 0 15px var(--accent);
+      transition: background 0.5s;
+    }
+
+    #themeToggle {
+      position: fixed;
+      top: 15px;
+      right: 15px;
+      background: transparent;
+      border: 2px solid var(--accent);
+      color: var(--accent);
+      border-radius: 50%;
+      width: 45px;
+      height: 45px;
+      font-size: 20px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+    }
+
+    #themeToggle:hover {
+      background: var(--accent);
+      color: #000;
+    }
+  </style>
+</head>
+<body>
+
+<button id="themeToggle" title="Toggle Theme">🌙</button>
+
+<h1>HUMIDITY</h1>
+<div id="humidity">-- %</div>
+
+<div class="barra">
+  <div class="nivel" id="nivel"></div>
+</div>
+
+<div class="grupo-botones">
+  <button id="connect">Connect</button>
+  <button id="guardarSeco" disabled>Save Dry</button>
+  <button id="guardarMojado" disabled>Save Wet</button>
+</div>
+
+<canvas id="grafico"></canvas>
+
+<script>
+let port, reader, writer;
+let datos = [], tiempo = [];
+let valorActual = 0, valorObjetivo = 0, contador = 0;
+
+const humidityDisplay = document.getElementById('humidity');
+const nivelBarra = document.getElementById('nivel');
+const connectButton = document.getElementById('connect');
+const guardarSeco = document.getElementById('guardarSeco');
+const guardarMojado = document.getElementById('guardarMojado');
+const ctx = document.getElementById('grafico').getContext('2d');
+const themeToggle = document.getElementById('themeToggle');
+
+// ---------- CHART ----------
+const chart = new Chart(ctx, {
+  type: 'line',
+  data: {
+    labels: tiempo,
+    datasets: [{
+      label: 'Humidity (%)',
+      data: datos,
+      borderColor: '#00e676',
+      borderWidth: 2,
+      fill: true,
+      backgroundColor: 'rgba(0, 230, 118, 0.15)',
+      tension: 0.4
+    }]
+  },
+  options: {
+    plugins: { legend: { labels: { color: '#81c784' } } },
+    scales: {
+      y: { min: 0, max: 100, ticks: { color: '#81c784' } },
+      x: { ticks: { color: '#81c784' } }
+    }
+  }
+});
+
+// ---------- ANIMATION ----------
+function animarValor() {
+  if (Math.abs(valorActual - valorObjetivo) > 0.1) {
+    valorActual += (valorObjetivo - valorActual) * 0.1;
+    humidityDisplay.textContent = valorActual.toFixed(1) + " %";
+    nivelBarra.style.width = valorActual + "%";
+    requestAnimationFrame(animarValor);
+  } else {
+    valorActual = valorObjetivo;
+    humidityDisplay.textContent = valorActual.toFixed(1) + " %";
+    nivelBarra.style.width = valorActual + "%";
+  }
+}
+
+// ---------- CONNECTION ----------
+connectButton.addEventListener('click', async () => {
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 9600 });
+
+    const textDecoder = new TextDecoderStream();
+    const textEncoder = new TextEncoderStream();
+    port.readable.pipeTo(textDecoder.writable);
+    textEncoder.readable.pipeTo(port.writable);
+
+    reader = textDecoder.readable.getReader();
+    writer = textEncoder.writable.getWriter();
+
+    connectButton.disabled = true;
+    connectButton.textContent = "Connected ✅";
+    guardarSeco.disabled = false;
+    guardarMojado.disabled = false;
+
+    leerDatos();
+  } catch (err) {
+    alert("Connection error: " + err);
+  }
+});
+
+async function leerDatos() {
+  let buffer = '';
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    if (value) {
+      buffer += value;
+      let lineEnd = buffer.indexOf('\n');
+      while (lineEnd >= 0) {
+        const line = buffer.slice(0, lineEnd).trim();
+        buffer = buffer.slice(lineEnd + 1);
+        lineEnd = buffer.indexOf('\n');
+        const humedadLeida = parseInt(line);
+        if (!isNaN(humedadLeida)) {
+          valorObjetivo = humedadLeida;
+          animarValor();
+
+          if (datos.length > 25) { datos.shift(); tiempo.shift(); }
+          datos.push(humedadLeida);
+          tiempo.push(contador++);
+          chart.update();
+        }
+      }
+    }
+  }
+}
+
+// ---------- CALIBRATION ----------
+guardarSeco.addEventListener('click', async () => {
+  if (!writer) return;
+  const valorSeco = prompt("Enter current DRY value:");
+  if (valorSeco) await writer.write("SECO:" + valorSeco + "\n");
+});
+
+guardarMojado.addEventListener('click', async () => {
+  if (!writer) return;
+  const valorMojado = prompt("Enter current WET value:");
+  if (valorMojado) await writer.write("MOJADO:" + valorMojado + "\n");
+});
+
+// ---------- THEME TOGGLE ----------
+themeToggle.addEventListener('click', () => {
+  document.body.classList.toggle('light');
+  const light = document.body.classList.contains('light');
+  themeToggle.textContent = light ? '☀️' : '🌙';
+});
+</script>
+
+</body>
+</html>
